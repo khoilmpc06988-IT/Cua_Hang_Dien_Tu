@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -118,7 +119,8 @@ public class AdminAccountService {
         }
 
         String username = request.username().trim();
-        String email = request.email().trim().toLowerCase();
+        String email = request.email().trim().toLowerCase(Locale.ROOT);
+        String passwordHash = passwordEncoder.encode(request.password());
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             var statement = connection.prepareStatement("""
@@ -128,7 +130,7 @@ public class AdminAccountService {
                     """, Statement.RETURN_GENERATED_KEYS);
             statement.setString(1, username);
             statement.setString(2, email);
-            statement.setString(3, passwordEncoder.encode(request.password()));
+            statement.setString(3, passwordHash);
             return statement;
         }, keyHolder);
 

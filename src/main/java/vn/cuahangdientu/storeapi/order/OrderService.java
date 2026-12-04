@@ -9,6 +9,7 @@ import org.springframework.jdbc.core.CallableStatementCreator;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import vn.cuahangdientu.storeapi.common.ApiException;
 import vn.cuahangdientu.storeapi.catalog.CatalogDtos.PageResponse;
 import vn.cuahangdientu.storeapi.order.OrderDtos.AdminOrderDetail;
@@ -30,16 +31,14 @@ public class OrderService {
     }
 
     public List<OrderSummary> list(long userId, String status) {
-        if (status != null && !status.isBlank() && !ORDER_STATUSES.contains(status)) {
-            throw ApiException.badRequest("Trạng thái đơn hàng không hợp lệ.");
-        }
+        validateStatus(status);
         String sql = """
                 SELECT MaDonHang, SoDonHang, TrangThai, TrangThaiThanhToan,
                        PhuongThucThanhToan, TongTien, NgayDat
                 FROM ORD.DonHang
                 WHERE MaNguoiDung = ? AND DaXoa = 0
                 """ + (status == null || status.isBlank() ? "" : " AND TrangThai = ?")
-                + " ORDER BY NgayDat DESC";
+                + " ORDER BY NgayDat DESC, MaDonHang DESC";
         RowMapper<OrderSummary> mapper = (rs, rowNum) -> new OrderSummary(
                 rs.getLong("MaDonHang"), rs.getString("SoDonHang"),
                 rs.getString("TrangThai"), rs.getString("TrangThaiThanhToan"),
@@ -83,7 +82,7 @@ public class OrderService {
                        dh.TongTien, dh.NgayDat
                 FROM ORD.DonHang dh
                 INNER JOIN USR.NguoiDung nd ON nd.MaNguoiDung = dh.MaNguoiDung
-                """ + filter + """
+                """ + filter + "\n" + """
                 ORDER BY dh.NgayDat DESC, dh.MaDonHang DESC
                 OFFSET ? ROWS FETCH NEXT ? ROWS ONLY
                 """, OrderService::mapAdminOrder, pageArgs.toArray());
@@ -109,9 +108,16 @@ public class OrderService {
         return new AdminOrderDetail(orders.get(0), orderLines(orderId));
     }
 
+    @Transactional
     public void cancel(long userId, long orderId, String reason) {
-        OrderSummary order = findOrder(userId, orderId);
-        if ("DA_HOAN_THANH".equals(order.status()) || "DA_HUY".equals(order.status())) {
+        String status = jdbc.query("""
+                SELECT TrangThai FROM ORD.DonHang WITH (UPDLOCK)
+                WHERE MaDonHang = ? AND MaNguoiDung = ? AND DaXoa = 0
+                """, rs -> rs.next() ? rs.getString(1) : null, orderId, userId);
+        if (status == null) {
+            throw ApiException.notFound("Không tìm thấy đơn hàng.");
+        }
+        if ("DA_HOAN_THANH".equals(status) || "DA_HUY".equals(status)) {
             throw ApiException.badRequest("Đơn hàng không thể hủy ở trạng thái hiện tại.");
         }
         jdbc.execute((CallableStatementCreator) connection -> {

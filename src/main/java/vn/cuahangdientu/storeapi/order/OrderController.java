@@ -5,7 +5,6 @@ import jakarta.validation.constraints.Min;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import java.util.List;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -18,7 +17,6 @@ import vn.cuahangdientu.storeapi.order.OrderDtos.OrderDetail;
 import vn.cuahangdientu.storeapi.order.OrderDtos.OrderSummary;
 import vn.cuahangdientu.storeapi.security.UserPrincipal;
 
-@Validated
 @RestController
 @RequestMapping("/api/v1/orders")
 @SecurityRequirement(name = "bearerAuth")

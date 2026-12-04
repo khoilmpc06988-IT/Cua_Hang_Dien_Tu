@@ -104,6 +104,10 @@ role, so run the sample-data script or seed that role before registering users.
 The sample users contain placeholder password hashes and cannot be used to log
 in; create a new account through the API.
 
+If a login identifier is both an active account's email and another active
+account's username, the email takes precedence. The other account can sign in
+using its own email address.
+
 ## Current scope
 
 This initial backend implements customer authentication, one-time admin

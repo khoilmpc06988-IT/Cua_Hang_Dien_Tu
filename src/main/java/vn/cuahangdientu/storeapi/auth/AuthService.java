@@ -3,6 +3,7 @@ package vn.cuahangdientu.storeapi.auth;
 import java.nio.charset.StandardCharsets;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Locale;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -52,6 +53,9 @@ public class AuthService {
         if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw ApiException.badRequest("Mật khẩu không được vượt quá 72 byte UTF-8.");
         }
+        String username = request.username().trim();
+        String email = request.email().trim().toLowerCase(Locale.ROOT);
+        String passwordHash = passwordEncoder.encode(request.password());
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(connection -> {
             var statement = connection.prepareStatement("""
@@ -59,9 +63,9 @@ public class AuthService {
                         (TenDangNhap, Email, MatKhauMaHoa, DaKichHoat, DaXacThuc)
                     VALUES (?, ?, ?, 1, 0)
                     """, Statement.RETURN_GENERATED_KEYS);
-            statement.setString(1, request.username().trim());
-            statement.setString(2, request.email().trim().toLowerCase());
-            statement.setString(3, passwordEncoder.encode(request.password()));
+            statement.setString(1, username);
+            statement.setString(2, email);
+            statement.setString(3, passwordHash);
             return statement;
         }, keyHolder);
 
@@ -82,21 +86,24 @@ public class AuthService {
                     "Required KHACH_HANG role is missing; run the database seed script.");
         }
 
-        UserPrincipal principal = new UserPrincipal(userId, request.username().trim(),
-                List.of("KHACH_HANG"));
-        return response(principal, request.email().trim().toLowerCase());
+        return response(new UserPrincipal(userId, username, List.of("KHACH_HANG")), email);
     }
 
     public AuthResponse login(LoginRequest request) {
+        if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new BadCredentialsException("Invalid credentials.");
+        }
+        String identifier = request.usernameOrEmail().trim();
+        String email = identifier.toLowerCase(Locale.ROOT);
         UserRow user;
         try {
             user = jdbcTemplate.queryForObject("""
-                    SELECT MaNguoiDung, TenDangNhap, Email, MatKhauMaHoa
+                    SELECT TOP (1) MaNguoiDung, TenDangNhap, Email, MatKhauMaHoa
                     FROM USR.NguoiDung
                     WHERE (TenDangNhap = ? OR Email = ?)
                       AND DaKichHoat = 1 AND DaXoa = 0
-                    """, userRowMapper, request.usernameOrEmail().trim(),
-                    request.usernameOrEmail().trim().toLowerCase());
+                    ORDER BY CASE WHEN Email = ? THEN 0 ELSE 1 END
+                    """, userRowMapper, identifier, email, email);
         } catch (EmptyResultDataAccessException exception) {
             throw new BadCredentialsException("Invalid credentials.");
         }

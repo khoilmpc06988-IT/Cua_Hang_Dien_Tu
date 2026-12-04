@@ -1,6 +1,7 @@
 package vn.cuahangdientu.storeapi.security;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class JwtService {
     private final SecretKey key;
+    private final JwtParser parser;
     private final long expirationMinutes;
 
     public JwtService(
@@ -27,6 +29,7 @@ public class JwtService {
             throw new IllegalArgumentException("JWT_EXPIRATION_MINUTES must be positive.");
         }
         this.key = Keys.hmacShaKeyFor(secretBytes);
+        this.parser = Jwts.parser().verifyWith(key).build();
         this.expirationMinutes = expirationMinutes;
     }
 
@@ -43,11 +46,7 @@ public class JwtService {
     }
 
     public UserPrincipal parseToken(String token) {
-        Claims claims = Jwts.parser()
-                .verifyWith(key)
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
+        Claims claims = parser.parseSignedClaims(token).getPayload();
 
         List<?> roleClaims = claims.get("roles", List.class);
         List<String> roles = roleClaims == null

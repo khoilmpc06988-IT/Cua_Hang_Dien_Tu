@@ -19,7 +19,6 @@ public class CatalogService {
     private static final String PRODUCT_FROM = """
             FROM PRD.SanPham sp
             INNER JOIN PRD.DanhMuc dm ON dm.MaDanhMuc = sp.MaDanhMuc
-            LEFT JOIN PRD.ThuongHieu th ON th.MaThuongHieu = sp.MaThuongHieu
             """;
 
     private static final String PRODUCT_FILTER = """
@@ -115,18 +114,17 @@ public class CatalogService {
             throw ApiException.badRequest("Giá lọc không được âm.");
         }
         MapSqlParameterSource params = new MapSqlParameterSource();
-        String filters = productFilters(params, categoryId, brandId, query, minPrice, maxPrice);
-        Long total = jdbc.queryForObject(
-                "SELECT COUNT_BIG(*) " + PRODUCT_FROM + filters, params, Long.class);
-
         String orderBy = switch (sort == null ? "newest" : sort) {
             case "price_asc" -> "minPrice ASC, sp.MaSanPham DESC";
             case "price_desc" -> "minPrice DESC, sp.MaSanPham DESC";
-            case "name" -> "sp.TenSanPham ASC";
-            case "newest" -> "sp.NgayTao DESC";
+            case "name" -> "sp.TenSanPham ASC, sp.MaSanPham DESC";
+            case "newest" -> "sp.NgayTao DESC, sp.MaSanPham DESC";
             default -> throw ApiException.badRequest(
                     "sort hỗ trợ: newest, name, price_asc, price_desc.");
         };
+        String filters = productFilters(params, categoryId, brandId, query, minPrice, maxPrice);
+        Long total = jdbc.queryForObject(
+                "SELECT COUNT_BIG(*) " + PRODUCT_FROM + filters, params, Long.class);
         String sql = """
                 SELECT sp.MaSanPham, sp.TenSanPham, sp.DuongDan, sp.MoTaNgan,
                        dm.TenDanhMuc, th.TenThuongHieu,
@@ -139,17 +137,18 @@ public class CatalogService {
                            AS availableQuantity,
                        sp.NoiBat
                 """ + PRODUCT_FROM + """
+                LEFT JOIN PRD.ThuongHieu th ON th.MaThuongHieu = sp.MaThuongHieu
                 LEFT JOIN PRD.BienTheSanPham bt
                     ON bt.MaSanPham = sp.MaSanPham AND bt.DaXoa = 0 AND bt.HienThi = 1
                        AND bt.TrangThai = 'DANG_BAN'
                 LEFT JOIN INV.TonKho tk ON tk.MaBienThe = bt.MaBienThe
                 LEFT JOIN INV.Kho k ON k.MaKho = tk.MaKho AND k.DaXoa = 0 AND k.HienThi = 1
-                """ + filters + """
+                """ + filters + "\n" + """
                 GROUP BY sp.MaSanPham, sp.TenSanPham, sp.DuongDan, sp.MoTaNgan,
                          dm.TenDanhMuc, th.TenThuongHieu, sp.NoiBat, sp.NgayTao
-                ORDER BY """ + orderBy + """
+                ORDER BY %s
                 OFFSET :offset ROWS FETCH NEXT :size ROWS ONLY
-                """;
+                """.formatted(orderBy);
         params.addValue("offset", (long) page * size).addValue("size", size);
 
         List<ProductSummary> items = jdbc.query(sql, params, (rs, rowNum) -> new ProductSummary(

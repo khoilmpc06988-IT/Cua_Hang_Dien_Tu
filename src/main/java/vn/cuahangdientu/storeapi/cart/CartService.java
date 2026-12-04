@@ -3,10 +3,13 @@ package vn.cuahangdientu.storeapi.cart;
 import java.math.BigDecimal;
 import java.sql.CallableStatement;
 import java.util.List;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.CallableStatementCallback;
 import org.springframework.jdbc.core.CallableStatementCreator;
+import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import vn.cuahangdientu.storeapi.cart.CartDtos.CartItem;
 import vn.cuahangdientu.storeapi.cart.CartDtos.CartResponse;
 import vn.cuahangdientu.storeapi.common.ApiException;
@@ -27,19 +30,21 @@ public class CartService {
         return loadCart(userId, cartId);
     }
 
+    @Transactional
     public CartResponse addItem(long userId, long variantId, int quantity) {
         if (quantity < 1) {
             throw ApiException.badRequest("Số lượng phải lớn hơn 0.");
         }
-        Integer availableVariant = jdbc.query("""
-                SELECT COUNT(*)
+        lockCartOwner(userId);
+        boolean availableVariant = jdbc.query("""
+                SELECT 1
                 FROM PRD.BienTheSanPham bt
                 INNER JOIN PRD.SanPham sp ON sp.MaSanPham = bt.MaSanPham
                 WHERE bt.MaBienThe = ? AND bt.DaXoa = 0 AND bt.HienThi = 1
                   AND bt.TrangThai = 'DANG_BAN'
                   AND sp.DaXoa = 0 AND sp.HienThi = 1 AND sp.TrangThai = 'DANG_BAN'
-                """, rs -> rs.next() ? rs.getInt(1) : 0, variantId);
-        if (availableVariant == null || availableVariant == 0) {
+                """, (ResultSetExtractor<Boolean>) rs -> rs.next(), variantId);
+        if (!availableVariant) {
             throw ApiException.notFound("Không tìm thấy biến thể sản phẩm đang bán.");
         }
         jdbc.execute((CallableStatementCreator) connection -> {
@@ -50,16 +55,16 @@ public class CartService {
             statement.setInt(3, quantity);
             return statement;
         }, (CallableStatementCallback<Boolean>) CallableStatement::execute);
-        Long cartId = findActiveCart(userId);
-        return loadCart(userId, cartId);
+        return loadCart(userId, requireActiveCart(userId));
     }
 
+    @Transactional
     public CartResponse updateItem(long userId, long variantId, int quantity) {
         if (quantity < 1) {
             throw ApiException.badRequest("Số lượng phải lớn hơn 0.");
         }
+        lockCartOwner(userId);
         long cartId = requireActiveCart(userId);
-        assertCartContains(cartId, variantId);
         jdbc.execute((CallableStatementCreator) connection -> {
             CallableStatement statement =
                     connection.prepareCall("{call USR.sp_CapNhatSoLuongGioHang(?, ?, ?)}");
@@ -71,9 +76,10 @@ public class CartService {
         return loadCart(userId, cartId);
     }
 
+    @Transactional
     public CartResponse removeItem(long userId, long variantId) {
+        lockCartOwner(userId);
         long cartId = requireActiveCart(userId);
-        assertCartContains(cartId, variantId);
         jdbc.execute((CallableStatementCreator) connection -> {
             CallableStatement statement =
                     connection.prepareCall("{call USR.sp_XoaKhoiGioHang(?, ?)}");
@@ -123,13 +129,14 @@ public class CartService {
         return cartId;
     }
 
-    private void assertCartContains(long cartId, long variantId) {
-        Integer count = jdbc.query("""
-                SELECT COUNT(*) FROM USR.ChiTietGioHang
-                WHERE MaGioHang = ? AND MaBienThe = ?
-                """, rs -> rs.next() ? rs.getInt(1) : 0, cartId, variantId);
-        if (count == null || count == 0) {
-            throw ApiException.notFound("Sản phẩm không tồn tại trong giỏ hàng.");
+    private void lockCartOwner(long userId) {
+        // Serialize cart mutations even when the user has no active cart yet.
+        boolean active = jdbc.query("""
+                SELECT 1 FROM USR.NguoiDung WITH (UPDLOCK)
+                WHERE MaNguoiDung = ? AND DaKichHoat = 1 AND DaXoa = 0
+                """, (ResultSetExtractor<Boolean>) rs -> rs.next(), userId);
+        if (!active) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Tài khoản không còn hoạt động.");
         }
     }
 }

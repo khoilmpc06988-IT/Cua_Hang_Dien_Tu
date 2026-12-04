@@ -6,6 +6,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.test.context.SpringBootTest;
 
@@ -14,6 +16,29 @@ class StoreApiApplicationTests {
 
     @LocalServerPort
     private int port;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/v1/products?page=-1", "/api/v1/products?size=101",
+            "/api/v1/products?page=abc", "/api/v1/products/0"})
+    void invalidCatalogParametersReturnBadRequest(String path) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .GET().build();
+        HttpResponse<String> response = HttpClient.newHttpClient()
+                .send(request, HttpResponse.BodyHandlers.ofString());
+
+        Assertions.assertEquals(400, response.statusCode());
+    }
+
+    @Test
+    void unsupportedMethodPreservesStatusAndAllowHeader() throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/products"))
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+        HttpResponse<String> response = HttpClient.newHttpClient()
+                .send(request, HttpResponse.BodyHandlers.ofString());
+
+        Assertions.assertEquals(405, response.statusCode());
+        Assertions.assertTrue(response.headers().firstValue("Allow").orElseThrow().contains("GET"));
+    }
 
     @Test
     void nguoiDungApiReturnsSuccess() throws Exception {

@@ -3,7 +3,6 @@ package vn.cuahangdientu.storeapi.order;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -13,7 +12,6 @@ import vn.cuahangdientu.storeapi.catalog.CatalogDtos.PageResponse;
 import vn.cuahangdientu.storeapi.order.OrderDtos.AdminOrderDetail;
 import vn.cuahangdientu.storeapi.order.OrderDtos.AdminOrderSummary;
 
-@Validated
 @RestController
 @RequestMapping("/api/v1/admin/orders")
 @SecurityRequirement(name = "bearerAuth")
